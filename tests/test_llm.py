@@ -80,7 +80,7 @@ def test_groq_key_adds_groq_as_last_backup(monkeypatch, no_env):
     monkeypatch.setenv("GROQ_API_KEY", "g")
     client = llm.LLM(api_key="k")
     assert client.targets[-1].base_url.startswith("https://api.groq.com")
-    assert [t.model for t in client.targets][:3] == ["gemini-3.8-flash", "gemini-flash-lite-latest", "gemini-flash-latest"]
+    assert [t.model for t in client.targets][:3] == ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.8-flash"]
 
 
 def test_no_tools_key_when_tools_empty(monkeypatch, no_env):
@@ -103,3 +103,15 @@ def test_stays_on_fallback_for_the_rest_of_the_run(monkeypatch, no_env):
     client.chat([], [])
     assert sent == ["main", "main", "main", "backup", "backup"]
     assert client.model == "backup"
+
+
+def test_rate_limit_moves_on_without_waiting(monkeypatch, no_env):
+    sent = []
+
+    def post(url, json, **k):
+        sent.append(json["model"])
+        return Resp(429) if json["model"] == "main" else OK
+
+    monkeypatch.setattr(llm.requests, "post", post)
+    llm.LLM(api_key="k", model="main", fallbacks=["backup"]).chat([], [])
+    assert sent == ["main", "backup"]

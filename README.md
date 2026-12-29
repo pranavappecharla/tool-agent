@@ -15,6 +15,22 @@ According to the live stock quote:
 ```
 *(a real run with Gemini on Dec 29, 2026; prices change)*
 
+Web search, with the agent picking its own query:
+
+```
+$ python main.py "What's the latest news about UMass Amherst?"
+-> web_search({"query": "UMass Amherst latest news 2026"})
+   {"query": "UMass Amherst latest news 2026", "results": [{"title": "News & Events : UMass Amherst", ...
+According to the UMass Amherst News Office, recent news from the university includes:
+
+1. Two UMass Amherst faculty members—Qiangfei Xia (Riccio College of Engineering) and Kenneth Carter (polymer science and engineering)—were elected to the National Academy of Inventors 2026 Class of Fellows.
+2. The university received the 2026 Mass Save Impact Award in recognition of its leadership in sustainable energy initiatives.
+3. New UMass Amherst Seed Awards were launched to help turn food and agriculture innovations into real-world solutions.
+
+These updates come directly from the official UMass Amherst News and Events archive.
+```
+*(a real run on Dec 29, 2026, with Tavily search)*
+
 ## How it works
 
 ```

@@ -12,18 +12,19 @@ import time
 
 import requests
 
-RETRY_STATUSES = {429, 500, 502, 503, 504}
+RETRY_STATUSES = {500, 502, 503, 504}
 
 PROVIDERS = {
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.8-flash"),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-lite-latest"),
     "groq": ("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
     "openai": ("https://api.openai.com/v1", "gpt-4o-mini"),
     "ollama": ("http://localhost:11434/v1", "llama3.1"),
 }
 
 # Tried in order when the main model keeps failing. "-latest" aliases are kept
-# current by Google, so they don't break when a version is retired.
-DEFAULT_FALLBACKS = {"gemini": ["gemini-flash-lite-latest", "gemini-flash-latest"]}
+# current by Google, so they don't break when a version is retired. The default
+# is flash-lite because its free quota is the largest.
+DEFAULT_FALLBACKS = {"gemini": ["gemini-flash-latest", "gemini-3.8-flash"]}
 
 
 class Target:
@@ -97,6 +98,9 @@ class LLM:
             except requests.ConnectionError:
                 problem = f"could not connect to {target.base_url} (check your internet)"
                 continue
+            if r.status_code == 429:
+                # Quota used up: waiting a few seconds rarely helps, so go straight to the next model.
+                raise _Retryable(f"{target.model} hit its rate limit (HTTP 429)")
             if r.status_code in RETRY_STATUSES:
                 problem = f"{target.model} is busy (HTTP {r.status_code})"
                 continue
