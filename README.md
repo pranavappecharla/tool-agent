@@ -36,6 +36,8 @@ No agent framework: the loop is about 50 lines in [`agent/loop.py`](agent/loop.p
 |---|---|
 | `calculator` | Exact arithmetic. Parses the expression with Python's `ast` module, so it never calls `eval()` |
 | `stock_quote` | Latest price, previous close and % change (Yahoo Finance) |
+| `web_search` | Top results (title, link, snippet) from DuckDuckGo with no key, or from Tavily if `TAVILY_API_KEY` is set |
+| `fetch_page` | Reads a web page and returns its main text, so the agent can go past the snippet |
 | `wiki_summary` | Short Wikipedia summary with a link |
 | `current_time` | Current date and time in any timezone |
 | `add_note` / `list_notes` | Save and read notes in a local JSON file |
@@ -60,10 +62,10 @@ python main.py "What time is it in Mumbai?"
 pytest -q
 ```
 
-The loop tests use a fake model that replays scripted replies, so they run offline with no API key. They cover multi-step tool use, several tool calls in one step, the step limit and malformed tool arguments. GitHub Actions runs them on every push.
+The loop tests use a fake model that replays scripted replies, so they run offline with no API key. The web tools are tested against saved HTML, so those run offline too. They cover multi-step tool use, several tool calls in one step, the step limit and malformed tool arguments. GitHub Actions runs them on every push.
 
 ## Next steps
 
-- [ ] Web search tool
+- [x] Web search tool
 - [ ] Remember past conversations between runs
 - [ ] Streamlit web UI

@@ -6,10 +6,14 @@ is what the agent loop uses to look tools up by name.
 """
 
 import ast
+import html
 import json
 import operator
 import os
+import re
 from datetime import datetime
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 import requests
@@ -17,6 +21,10 @@ import requests
 HTTP_TIMEOUT = 10
 HEADERS = {"User-Agent": "tool-agent/0.1 (student project)"}
 NOTES_FILE = os.environ.get("AGENT_NOTES_FILE", "notes.json")
+# Search engines and many sites refuse requests that do not look like a browser.
+BROWSER_HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                                 "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"}
+PAGE_CHAR_LIMIT = 4000
 
 
 # ---------- calculator ----------
@@ -101,6 +109,112 @@ def wiki_summary(topic: str) -> dict:
             "url": data.get("content_urls", {}).get("desktop", {}).get("page")}
 
 
+# ---------- web search ----------
+
+def _clean(fragment: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", fragment)).strip()
+
+
+def _real_url(href: str) -> str:
+    """DuckDuckGo wraps result links as //duckduckgo.com/l/?uddg=<real url>."""
+    if "uddg=" in href:
+        return parse_qs(urlparse(href).query).get("uddg", [href])[0]
+    return href if href.startswith("http") else "https:" + href
+
+
+def parse_duckduckgo(page: str, max_results: int = 5) -> list:
+    results = []
+    # Each result is its own block, so a missing snippet can't shift the others.
+    for block in re.split(r'<div[^>]*class="[^"]*\bresult\b', page)[1:]:
+        link = re.search(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+        if not link:
+            continue
+        url = _real_url(html.unescape(link.group(1)))
+        if "duckduckgo.com/y.js" in url:  # ads
+            continue
+        snippet = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', block, re.S)
+        results.append({"title": _clean(link.group(2)), "url": url,
+                        "snippet": _clean(snippet.group(1)) if snippet else ""})
+        if len(results) == max_results:
+            break
+    return results
+
+
+def _tavily_search(query: str, max_results: int) -> list:
+    r = requests.post("https://api.tavily.com/search", timeout=HTTP_TIMEOUT, json={
+        "api_key": os.environ["TAVILY_API_KEY"], "query": query, "max_results": max_results})
+    r.raise_for_status()
+    return [{"title": x.get("title"), "url": x.get("url"), "snippet": (x.get("content") or "")[:300]}
+            for x in r.json().get("results", [])]
+
+
+def web_search(query: str, max_results: int = 5) -> dict:
+    """Search the web. Uses Tavily if TAVILY_API_KEY is set, otherwise DuckDuckGo (no key needed)."""
+    max_results = max(1, min(int(max_results), 10))
+    try:
+        if os.environ.get("TAVILY_API_KEY"):
+            results = _tavily_search(query, max_results)
+        else:
+            r = requests.post("https://html.duckduckgo.com/html/", data={"q": query},
+                              headers=BROWSER_HEADERS, timeout=HTTP_TIMEOUT)
+            r.raise_for_status()
+            results = parse_duckduckgo(r.text, max_results)
+    except Exception as e:
+        return {"error": f"search failed for {query!r}: {e}"}
+    if not results:
+        return {"error": f"no results for {query!r} (the search engine may be rate-limiting; "
+                         "set TAVILY_API_KEY for a more reliable search)"}
+    return {"query": query, "results": results}
+
+
+# ---------- read a web page ----------
+
+class _TextExtractor(HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "form"}
+
+    def __init__(self):
+        super().__init__()
+        self.parts, self.title, self._skip, self._in_title = [], "", 0, False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self._skip += 1
+        self._in_title = tag == "title"
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self._skip:
+            self._skip -= 1
+        self._in_title = False
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+        elif not self._skip and data.strip():
+            self.parts.append(data.strip())
+
+
+def html_to_text(page: str) -> tuple:
+    parser = _TextExtractor()
+    parser.feed(page)
+    return parser.title.strip(), re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
+
+
+def fetch_page(url: str) -> dict:
+    """Download a web page and return its readable text (first few thousand characters)."""
+    if not url.startswith(("http://", "https://")):
+        return {"error": "url must start with http:// or https://"}
+    try:
+        r = requests.get(url, headers=BROWSER_HEADERS, timeout=HTTP_TIMEOUT)
+        r.raise_for_status()
+    except Exception as e:
+        return {"error": f"could not open {url}: {e}"}
+    if "html" not in r.headers.get("Content-Type", "html"):
+        return {"error": f"{url} is not a web page ({r.headers.get('Content-Type')})"}
+    title, text = html_to_text(r.text)
+    return {"url": url, "title": title, "text": text[:PAGE_CHAR_LIMIT],
+            "truncated": len(text) > PAGE_CHAR_LIMIT}
+
+
 # ---------- notes ----------
 
 def _load_notes() -> list:
@@ -149,6 +263,14 @@ TOOLS = {
     "wiki_summary": (wiki_summary, _schema(
         "wiki_summary", "Get a short Wikipedia summary of a topic, with its URL.",
         {"topic": {"type": "string"}}, ["topic"])),
+    "web_search": (web_search, _schema(
+        "web_search", "Search the web for recent or specific information. Returns titles, URLs and snippets. "
+        "Use fetch_page on a result when the snippet is not enough.",
+        {"query": {"type": "string"},
+         "max_results": {"type": "integer", "description": "1 to 10, default 5"}}, ["query"])),
+    "fetch_page": (fetch_page, _schema(
+        "fetch_page", "Read the text of a web page, e.g. a URL from web_search.",
+        {"url": {"type": "string"}}, ["url"])),
     "add_note": (add_note, _schema(
         "add_note", "Save a note to the user's notes file.",
         {"text": {"type": "string"}}, ["text"])),

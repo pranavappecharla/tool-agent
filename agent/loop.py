@@ -14,7 +14,8 @@ MAX_STEPS = 8
 SYSTEM_PROMPT = (
     "You are a helpful assistant that can call tools. "
     "Use a tool whenever it gives a more accurate answer than guessing: "
-    "live prices, the current time, arithmetic, facts from Wikipedia, or the user's notes. "
+    "live prices, the current time, arithmetic, facts from Wikipedia, web search for recent news, or the user's notes. "
+    "When you use a web result, name the site you got it from. "
     "You may call several tools in a row. When you use a fact from a tool, say where it came from. "
     "If a tool returns an error, explain it briefly instead of making up a value. "
     "Your answer is printed in a terminal, so write plain text: no Markdown and no LaTeX."
