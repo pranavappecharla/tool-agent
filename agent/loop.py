@@ -1,0 +1,56 @@
+"""The agent loop.
+
+1. Send the conversation plus the list of tools to the model.
+2. If the model asks for tools, run each one and add the results to the conversation.
+3. Repeat until the model answers in plain text, or we hit MAX_STEPS.
+"""
+
+import json
+
+from . import tools as toolbox
+
+MAX_STEPS = 8
+
+SYSTEM_PROMPT = (
+    "You are a helpful assistant that can call tools. "
+    "Use a tool whenever it gives a more accurate answer than guessing: "
+    "live prices, the current time, arithmetic, facts from Wikipedia, or the user's notes. "
+    "You may call several tools in a row. When you use a fact from a tool, say where it came from. "
+    "If a tool returns an error, explain it briefly instead of making up a value."
+)
+
+
+class Agent:
+    def __init__(self, llm, on_event=None, max_steps=MAX_STEPS):
+        self.llm = llm
+        self.on_event = on_event or (lambda kind, data: None)
+        self.max_steps = max_steps
+        self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+    def ask(self, question: str) -> str:
+        self.messages.append({"role": "user", "content": question})
+
+        for _ in range(self.max_steps):
+            reply = self.llm.chat(self.messages, toolbox.schemas())
+            calls = reply.get("tool_calls") or []
+            self.messages.append({"role": "assistant", "content": reply.get("content"), **({"tool_calls": calls} if calls else {})})
+
+            if not calls:
+                answer = reply.get("content") or ""
+                self.on_event("answer", answer)
+                return answer
+
+            for call in calls:
+                name = call["function"]["name"]
+                try:
+                    args = json.loads(call["function"].get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                self.on_event("tool_call", {"name": name, "args": args})
+                result = toolbox.run_tool(name, args)
+                self.on_event("tool_result", {"name": name, "result": result})
+                self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(result)})
+
+        answer = "I stopped after too many steps without a final answer. Try a more specific question."
+        self.on_event("answer", answer)
+        return answer
