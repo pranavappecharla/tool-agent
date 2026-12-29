@@ -6,6 +6,7 @@
 """
 
 import json
+from datetime import datetime
 
 from . import tools as toolbox
 
@@ -18,8 +19,15 @@ SYSTEM_PROMPT = (
     "When you use a web result, name the site you got it from. "
     "You may call several tools in a row. When you use a fact from a tool, say where it came from. "
     "If a tool returns an error, explain it briefly instead of making up a value. "
-    "Your answer is printed in a terminal, so write plain text: no Markdown and no LaTeX."
+    "Your answer is printed in a terminal, so write plain text: no Markdown and no LaTeX. "
+    "If fetch_page fails, answer from the search snippets you already have."
 )
+
+
+def system_prompt(now=None) -> str:
+    """The system prompt with today's date, so searches ask for this year and not the model's training year."""
+    now = now or datetime.now().astimezone()
+    return f"{SYSTEM_PROMPT} Today is {now.strftime('%A, %B %d, %Y')}."
 
 
 class Agent:
@@ -27,7 +35,7 @@ class Agent:
         self.llm = llm
         self.on_event = on_event or (lambda kind, data: None)
         self.max_steps = max_steps
-        self.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        self.messages = [{"role": "system", "content": system_prompt()}]
 
     def ask(self, question: str) -> str:
         self.messages.append({"role": "user", "content": question})

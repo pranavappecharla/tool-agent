@@ -22,8 +22,12 @@ HTTP_TIMEOUT = 10
 HEADERS = {"User-Agent": "tool-agent/0.1 (student project)"}
 NOTES_FILE = os.environ.get("AGENT_NOTES_FILE", "notes.json")
 # Search engines and many sites refuse requests that do not look like a browser.
-BROWSER_HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-                                 "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"}
+BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 PAGE_CHAR_LIMIT = 4000
 
 
@@ -205,9 +209,13 @@ def fetch_page(url: str) -> dict:
         return {"error": "url must start with http:// or https://"}
     try:
         r = requests.get(url, headers=BROWSER_HEADERS, timeout=HTTP_TIMEOUT)
-        r.raise_for_status()
     except Exception as e:
         return {"error": f"could not open {url}: {e}"}
+    if r.status_code in (401, 403, 429):
+        return {"error": f"{url} blocks automated readers (HTTP {r.status_code}). "
+                         "Use the search snippets instead, or try another result."}
+    if r.status_code != 200:
+        return {"error": f"could not open {url} (HTTP {r.status_code})"}
     if "html" not in r.headers.get("Content-Type", "html"):
         return {"error": f"{url} is not a web page ({r.headers.get('Content-Type')})"}
     title, text = html_to_text(r.text)

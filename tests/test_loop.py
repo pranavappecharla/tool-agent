@@ -67,3 +67,9 @@ def test_bad_json_arguments_do_not_crash():
     llm = FakeLLM([{"content": None, "tool_calls": [broken]}, {"content": "sorry"}])
     assert Agent(llm).ask("?") == "sorry"
     assert "error" in json.loads(llm.calls[1][-1]["content"])
+
+
+def test_system_prompt_has_todays_date():
+    from datetime import datetime
+    from agent.loop import system_prompt
+    assert "Today is Tuesday, December 29, 2026." in system_prompt(datetime(2026, 12, 29))

@@ -22,6 +22,7 @@ DDG_PAGE = """
 class FakeResponse:
     def __init__(self, text="", content_type="text/html; charset=utf-8"):
         self.text, self.headers = text, {"Content-Type": content_type}
+        self.status_code = 200
 
     def raise_for_status(self):
         pass
@@ -68,3 +69,11 @@ def test_fetch_page_rejects_non_http():
 def test_fetch_page_rejects_non_html(monkeypatch):
     monkeypatch.setattr(tools.requests, "get", lambda *a, **k: FakeResponse("%PDF", "application/pdf"))
     assert "error" in tools.fetch_page("https://example.com/a.pdf")
+
+
+def test_fetch_page_blocked_site_suggests_snippets(monkeypatch):
+    blocked = FakeResponse("Forbidden")
+    blocked.status_code = 403
+    monkeypatch.setattr(tools.requests, "get", lambda *a, **k: blocked)
+    out = tools.fetch_page("https://www.umass.edu/news")
+    assert "snippets" in out["error"]
