@@ -3,14 +3,17 @@
 A command-line AI agent in plain Python that decides which tools to call, runs them, and answers with what it found.
 
 ```
-> What is NVDA trading at, and how much would 12 shares cost?
+$ python main.py "What is NVDA trading at and what would 12 shares cost?"
 -> stock_quote({"symbol": "NVDA"})
-   {"symbol": "NVDA", "price": 187.4, "previous_close": 185.1, "change_percent": 1.24, "currency": "USD"}
--> calculator({"expression": "187.4 * 12"})
-   {"expression": "187.4 * 12", "result": 2248.8}
-NVDA is at $187.40 (up 1.24% from the previous close, Yahoo Finance). 12 shares would cost $2,248.80.
+   {"symbol": "NVDA", "price": 141.85, "previous_close": 141.22, "change_percent": 0.45, "currency": "USD"}
+-> calculator({"expression": "12 * 141.85"})
+   {"expression": "12 * 141.85", "result": 1702.2}
+According to the live stock quote:
+
+- NVDA is currently trading at $141.85 USD (+0.45% from previous close).
+- At this price, 12 shares would cost $1,702.20 USD (calculated as $141.85 × 12).
 ```
-*(example output; prices change)*
+*(a real run with Gemini on Dec 29, 2026; prices change)*
 
 ## How it works
 

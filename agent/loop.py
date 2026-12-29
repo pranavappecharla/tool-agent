@@ -16,7 +16,8 @@ SYSTEM_PROMPT = (
     "Use a tool whenever it gives a more accurate answer than guessing: "
     "live prices, the current time, arithmetic, facts from Wikipedia, or the user's notes. "
     "You may call several tools in a row. When you use a fact from a tool, say where it came from. "
-    "If a tool returns an error, explain it briefly instead of making up a value."
+    "If a tool returns an error, explain it briefly instead of making up a value. "
+    "Your answer is printed in a terminal, so write plain text: no Markdown and no LaTeX."
 )
 
 

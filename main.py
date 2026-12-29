@@ -11,6 +11,7 @@ import sys
 
 from agent.llm import LLM
 from agent.loop import Agent
+from agent.plain import to_plain
 
 DIM, CYAN, GREEN, RESET = "\033[2m", "\033[36m", "\033[32m", "\033[0m"
 
@@ -33,7 +34,7 @@ def printer(show_steps: bool):
             text = json.dumps(data["result"])
             print(f"{DIM}   {text[:200]}{'...' if len(text) > 200 else ''}{RESET}")
         elif kind == "answer":
-            print(f"{GREEN}{data}{RESET}\n")
+            print(f"{GREEN}{to_plain(data)}{RESET}\n")
     return on_event
 
 

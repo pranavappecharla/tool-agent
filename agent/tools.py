@@ -51,7 +51,10 @@ def calculator(expression: str) -> dict:
     """Evaluate a math expression without using eval()."""
     try:
         tree = ast.parse(expression, mode="eval")
-        return {"expression": expression, "result": _eval_node(tree.body)}
+        value = _eval_node(tree.body)
+        if isinstance(value, float):
+            value = round(value, 10)  # hide float noise like 1702.1999999999998
+        return {"expression": expression, "result": value}
     except (SyntaxError, ValueError, ZeroDivisionError) as e:
         return {"error": f"could not evaluate {expression!r}: {e}"}
 
