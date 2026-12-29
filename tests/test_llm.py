@@ -88,3 +88,18 @@ def test_no_tools_key_when_tools_empty(monkeypatch, no_env):
     monkeypatch.setattr(llm.requests, "post", lambda url, json, **k: bodies.append(json) or OK)
     llm.LLM(api_key="k", fallbacks=[]).chat([], None)
     assert "tools" not in bodies[0]
+
+
+def test_stays_on_fallback_for_the_rest_of_the_run(monkeypatch, no_env):
+    sent = []
+
+    def post(url, json, **k):
+        sent.append(json["model"])
+        return OK if json["model"] == "backup" else Resp(503)
+
+    monkeypatch.setattr(llm.requests, "post", post)
+    client = llm.LLM(api_key="k", model="main", fallbacks=["backup"])
+    client.chat([], [])
+    client.chat([], [])
+    assert sent == ["main", "main", "main", "backup", "backup"]
+    assert client.model == "backup"

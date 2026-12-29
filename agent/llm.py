@@ -41,6 +41,7 @@ class LLM:
         api_key = api_key or os.environ.get("LLM_API_KEY", "")
         main = model or os.environ.get("LLM_MODEL") or default_model
         self.on_retry = None  # optional callback(message) so the CLI can say what it is doing
+        self.current = 0  # index of the model that last worked; later calls start there
 
         if fallbacks is None:
             env = os.environ.get("LLM_FALLBACK_MODELS")
@@ -53,7 +54,7 @@ class LLM:
 
     @property
     def model(self):
-        return self.targets[0].model
+        return self.targets[self.current].model
 
     def _say(self, message):
         if self.on_retry:
@@ -64,11 +65,15 @@ class LLM:
         timeout = float(os.environ.get("LLM_TIMEOUT", 60))
         retries = int(os.environ.get("LLM_RETRIES", 2))
         problems = []
-        for i, target in enumerate(self.targets):
-            if i:
+        # Start with the model that worked last time, so a busy main model is only waited on once per run.
+        for i in range(self.current, len(self.targets)):
+            target = self.targets[i]
+            if problems:
                 self._say(f"{problems[-1]}; switching to {target.model}")
             try:
-                return self._chat_one(target, messages, tools, timeout, retries)
+                reply = self._chat_one(target, messages, tools, timeout, retries)
+                self.current = i
+                return reply
             except _Retryable as e:
                 problems.append(str(e))
         raise RuntimeError(f"{problems[-1]}. Every model was busy or slow; try again in a few minutes. "
