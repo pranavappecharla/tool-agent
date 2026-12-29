@@ -61,6 +61,12 @@ class Agent:
                 self.on_event("tool_result", {"name": name, "result": result})
                 self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(result)})
 
-        answer = "I stopped after too many steps without a final answer. Try a more specific question."
+        # Out of steps: ask for an answer from what the tools already found, with no tools offered.
+        self.messages.append({"role": "user", "content":
+            "You have used all your tool calls. Answer my question now using only the results above, "
+            "and say briefly if anything is missing."})
+        reply = self.llm.chat(self.messages, None)
+        answer = reply.get("content") or "I ran out of steps before finding an answer. Try a more specific question."
+        self.messages.append({"role": "assistant", "content": answer})
         self.on_event("answer", answer)
         return answer

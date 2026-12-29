@@ -11,9 +11,11 @@ class FakeLLM:
     def __init__(self, replies):
         self.replies = list(replies)
         self.calls = []
+        self.tools_sent = []
 
     def chat(self, messages, tools):
         self.calls.append([dict(m) for m in messages])
+        self.tools_sent.append(tools)
         return self.replies.pop(0)
 
 
@@ -57,9 +59,10 @@ def test_several_tools_in_one_step():
 
 def test_stops_after_max_steps():
     looping = {"content": None, "tool_calls": [tool_call("x", "calculator", {"expression": "1"})]}
-    llm = FakeLLM([looping] * 3)
+    llm = FakeLLM([looping] * 3 + [{"content": "Best answer from what I found."}])
     answer = Agent(llm, max_steps=3).ask("loop forever")
-    assert "too many steps" in answer
+    assert answer == "Best answer from what I found."
+    assert llm.tools_sent[-1] is None  # the last call offers no tools, so the model must answer
 
 
 def test_bad_json_arguments_do_not_crash():

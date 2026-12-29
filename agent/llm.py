@@ -2,6 +2,9 @@
 
 Works with Google Gemini (free key from aistudio.google.com), Groq, OpenAI,
 or a local Ollama server. Pick one with environment variables, see .env.example.
+
+If the main model is slow or overloaded, the client retries with backoff and
+then moves on to fallback models, so one busy model doesn't end the run.
 """
 
 import os
@@ -18,47 +21,87 @@ PROVIDERS = {
     "ollama": ("http://localhost:11434/v1", "llama3.1"),
 }
 
+# Tried in order when the main model keeps failing. "-latest" aliases are kept
+# current by Google, so they don't break when a version is retired.
+DEFAULT_FALLBACKS = {"gemini": ["gemini-flash-lite-latest", "gemini-flash-latest"]}
+
+
+class Target:
+    """One model at one provider."""
+
+    def __init__(self, base_url, model, api_key):
+        self.base_url, self.model, self.api_key = base_url.rstrip("/"), model, api_key
+
 
 class LLM:
-    def __init__(self, provider=None, model=None, api_key=None, base_url=None):
+    def __init__(self, provider=None, model=None, api_key=None, base_url=None, fallbacks=None):
         provider = provider or os.environ.get("LLM_PROVIDER", "gemini")
         default_url, default_model = PROVIDERS.get(provider, PROVIDERS["gemini"])
-        self.base_url = (base_url or os.environ.get("LLM_BASE_URL") or default_url).rstrip("/")
-        self.model = model or os.environ.get("LLM_MODEL") or default_model
-        self.api_key = api_key or os.environ.get("LLM_API_KEY", "")
-        self.on_retry = None  # optional callback(message) so the CLI can say it is retrying
+        base_url = base_url or os.environ.get("LLM_BASE_URL") or default_url
+        api_key = api_key or os.environ.get("LLM_API_KEY", "")
+        main = model or os.environ.get("LLM_MODEL") or default_model
+        self.on_retry = None  # optional callback(message) so the CLI can say what it is doing
 
-    def chat(self, messages: list, tools: list) -> dict:
-        """Send the conversation and return the model's reply message.
+        if fallbacks is None:
+            env = os.environ.get("LLM_FALLBACK_MODELS")
+            fallbacks = [m.strip() for m in env.split(",") if m.strip()] if env is not None \
+                else DEFAULT_FALLBACKS.get(provider, [])
+        self.targets = [Target(base_url, m, api_key) for m in [main, *fallbacks] if m]
+        if os.environ.get("GROQ_API_KEY") and provider != "groq":
+            url, groq_model = PROVIDERS["groq"]
+            self.targets.append(Target(url, groq_model, os.environ["GROQ_API_KEY"]))
 
-        Retries slow or busy responses (timeouts, 429, 5xx) with backoff: 2s, 4s, 8s.
-        """
-        timeout = float(os.environ.get("LLM_TIMEOUT", 90))
-        retries = int(os.environ.get("LLM_RETRIES", 3))
+    @property
+    def model(self):
+        return self.targets[0].model
+
+    def _say(self, message):
+        if self.on_retry:
+            self.on_retry(message)
+
+    def chat(self, messages: list, tools: list | None = None) -> dict:
+        """Send the conversation and return the model's reply message."""
+        timeout = float(os.environ.get("LLM_TIMEOUT", 60))
+        retries = int(os.environ.get("LLM_RETRIES", 2))
+        problems = []
+        for i, target in enumerate(self.targets):
+            if i:
+                self._say(f"{problems[-1]}; switching to {target.model}")
+            try:
+                return self._chat_one(target, messages, tools, timeout, retries)
+            except _Retryable as e:
+                problems.append(str(e))
+        raise RuntimeError(f"{problems[-1]}. Every model was busy or slow; try again in a few minutes. "
+                           "Tip: add a free GROQ_API_KEY to .env as a backup.")
+
+    def _chat_one(self, target, messages, tools, timeout, retries):
+        body = {"model": target.model, "messages": messages, "temperature": 0.2}
+        if tools:
+            body["tools"] = tools
         problem = ""
         for attempt in range(retries + 1):
             if attempt:
-                if self.on_retry:
-                    self.on_retry(f"{problem}; retrying in {2 ** attempt}s ({attempt}/{retries})")
+                self._say(f"{problem}; retrying in {2 ** attempt}s ({attempt}/{retries})")
                 time.sleep(2 ** attempt)
             try:
-                r = requests.post(
-                    f"{self.base_url}/chat/completions",
-                    headers={"Authorization": f"Bearer {self.api_key}"},
-                    json={"model": self.model, "messages": messages, "tools": tools, "temperature": 0.2},
-                    timeout=timeout,
-                )
+                r = requests.post(f"{target.base_url}/chat/completions", json=body, timeout=timeout,
+                                  headers={"Authorization": f"Bearer {target.api_key}"})
             except requests.Timeout:
-                problem = f"{self.model} did not answer within {timeout:.0f} seconds"
+                problem = f"{target.model} did not answer within {timeout:.0f} seconds"
                 continue
             except requests.ConnectionError:
-                problem = f"could not connect to {self.base_url} (check your internet)"
+                problem = f"could not connect to {target.base_url} (check your internet)"
                 continue
             if r.status_code in RETRY_STATUSES:
-                problem = f"the model service is busy (HTTP {r.status_code})"
+                problem = f"{target.model} is busy (HTTP {r.status_code})"
                 continue
+            if r.status_code == 404 and target is not self.targets[0]:
+                raise _Retryable(f"{target.model} is not available")  # a fallback name that doesn't exist
             if r.status_code != 200:
                 raise RuntimeError(f"LLM request failed ({r.status_code}): {r.text[:300]}")
             return r.json()["choices"][0]["message"]
-        raise RuntimeError(f"{problem}, even after {retries} retries. Try again in a minute, "
-                           "or set LLM_MODEL in .env to a different model.")
+        raise _Retryable(problem)
+
+
+class _Retryable(Exception):
+    pass

@@ -26,7 +26,8 @@ question ──> model ──> wants tools? ──yes──> run each tool ─�
 
 1. The conversation and a JSON schema for every tool go to the model.
 2. If the model replies with tool calls, the agent runs them and appends each result as a `tool` message.
-3. It loops until the model answers in plain text, with a cap of 8 steps so it can't run forever.
+3. It loops until the model answers in plain text, with a cap of 8 steps. At the cap it asks the model to answer from what it has found so far.
+4. If the model is slow or overloaded, the client retries with backoff, then switches to a fallback model (and to Groq if `GROQ_API_KEY` is set).
 
 No agent framework: the loop is about 50 lines in [`agent/loop.py`](agent/loop.py), and the model client is a single HTTP request in [`agent/llm.py`](agent/llm.py). It works with any OpenAI-compatible API, so you can use a free Gemini or Groq key or a local Ollama model.
 
