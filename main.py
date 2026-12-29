@@ -23,7 +23,8 @@ def load_dotenv(path=".env"):
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip())
+            # Accept KEY=value, KEY="value" and KEY='value'
+            os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 
 def printer(show_steps: bool):

@@ -145,8 +145,10 @@ def parse_duckduckgo(page: str, max_results: int = 5) -> list:
 
 
 def _tavily_search(query: str, max_results: int) -> list:
-    r = requests.post("https://api.tavily.com/search", timeout=HTTP_TIMEOUT, json={
-        "api_key": os.environ["TAVILY_API_KEY"], "query": query, "max_results": max_results})
+    key = os.environ["TAVILY_API_KEY"]
+    r = requests.post("https://api.tavily.com/search", timeout=HTTP_TIMEOUT,
+                      headers={"Authorization": f"Bearer {key}"},
+                      json={"api_key": key, "query": query, "max_results": max_results})
     r.raise_for_status()
     return [{"title": x.get("title"), "url": x.get("url"), "snippet": (x.get("content") or "")[:300]}
             for x in r.json().get("results", [])]
@@ -155,16 +157,22 @@ def _tavily_search(query: str, max_results: int) -> list:
 def web_search(query: str, max_results: int = 5) -> dict:
     """Search the web. Uses Tavily if TAVILY_API_KEY is set, otherwise DuckDuckGo (no key needed)."""
     max_results = max(1, min(int(max_results), 10))
-    try:
-        if os.environ.get("TAVILY_API_KEY"):
+    results, problems = [], []
+    if os.environ.get("TAVILY_API_KEY"):
+        try:
             results = _tavily_search(query, max_results)
-        else:
+        except Exception as e:  # bad key, quota used up, network: fall back to DuckDuckGo
+            problems.append(f"Tavily: {e}")
+    if not results:
+        try:
             r = requests.post("https://html.duckduckgo.com/html/", data={"q": query},
                               headers=BROWSER_HEADERS, timeout=HTTP_TIMEOUT)
             r.raise_for_status()
             results = parse_duckduckgo(r.text, max_results)
-    except Exception as e:
-        return {"error": f"search failed for {query!r}: {e}"}
+        except Exception as e:
+            problems.append(f"DuckDuckGo: {e}")
+    if not results and problems:
+        return {"error": f"search failed for {query!r}: " + "; ".join(problems)}
     if not results:
         return {"error": f"no results for {query!r} (the search engine may be rate-limiting; "
                          "set TAVILY_API_KEY for a more reliable search)"}

@@ -77,3 +77,16 @@ def test_fetch_page_blocked_site_suggests_snippets(monkeypatch):
     monkeypatch.setattr(tools.requests, "get", lambda *a, **k: blocked)
     out = tools.fetch_page("https://www.umass.edu/news")
     assert "snippets" in out["error"]
+
+
+def test_bad_tavily_key_falls_back_to_duckduckgo(monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "wrong")
+
+    def post(url, **k):
+        if "tavily" in url:
+            raise tools.requests.HTTPError("401 Client Error: Unauthorized")
+        return FakeResponse(DDG_PAGE)
+
+    monkeypatch.setattr(tools.requests, "post", post)
+    out = tools.web_search("umass news")
+    assert out["results"][0]["url"] == "https://www.umass.edu/news"
