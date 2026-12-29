@@ -48,10 +48,15 @@ def main():
     if not os.environ.get("LLM_API_KEY") and os.environ.get("LLM_PROVIDER", "gemini") != "ollama":
         sys.exit("Set LLM_API_KEY first (copy .env.example to .env).")
 
-    agent = Agent(LLM(), on_event=printer(not args.quiet))
+    model = LLM()
+    model.on_retry = lambda msg: print(f"{DIM}   ({msg}){RESET}")
+    agent = Agent(model, on_event=printer(not args.quiet))
 
     if args.question:
-        agent.ask(" ".join(args.question))
+        try:
+            agent.ask(" ".join(args.question))
+        except RuntimeError as e:
+            sys.exit(f"Error: {e}")
         return
 
     print("tool-agent: ask me anything. Type 'quit' to exit.\n")
